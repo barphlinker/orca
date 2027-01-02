@@ -26,9 +26,18 @@ type Props = {
   children: ReactNode
   zIndex?: number
   widthPx?: number
+  /** Defaults to true (scrollable drawer body). Set false for flex layouts with fixed headers/composers. */
+  scrollEnabled?: boolean
 }
 
-export function RightDrawer({ visible, onClose, children, zIndex, widthPx }: Props) {
+export function RightDrawer({
+  visible,
+  onClose,
+  children,
+  zIndex,
+  widthPx,
+  scrollEnabled = true
+}: Props) {
   const [mounted, setMounted] = useState(visible)
   const resolvedMounted = resolveBottomDrawerMounted(visible, mounted)
 
@@ -49,6 +58,7 @@ export function RightDrawer({ visible, onClose, children, zIndex, widthPx }: Pro
       onHidden={() => setMounted(false)}
       zIndex={zIndex}
       widthPx={widthPx}
+      scrollEnabled={scrollEnabled}
     >
       {children}
     </MountedRightDrawer>
@@ -65,7 +75,8 @@ function MountedRightDrawer({
   onHidden,
   children,
   zIndex = 1000,
-  widthPx
+  widthPx,
+  scrollEnabled = true
 }: MountedRightDrawerProps) {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
@@ -161,15 +172,21 @@ function MountedRightDrawer({
                 drawerStyle
               ]}
             >
-              <GestureDetector gesture={scrollGesture}>
-                <Animated.ScrollView
-                  bounces={false}
-                  keyboardShouldPersistTaps="handled"
-                  showsVerticalScrollIndicator={false}
-                >
+              {scrollEnabled ? (
+                <GestureDetector gesture={scrollGesture}>
+                  <Animated.ScrollView
+                    bounces={false}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
+                    <OutsideNavRail>{children}</OutsideNavRail>
+                  </Animated.ScrollView>
+                </GestureDetector>
+              ) : (
+                <View style={styles.fixedBody}>
                   <OutsideNavRail>{children}</OutsideNavRail>
-                </Animated.ScrollView>
-              </GestureDetector>
+                </View>
+              )}
             </Animated.View>
           </GestureDetector>
         </View>
@@ -212,5 +229,9 @@ const stylesSheet = themedStyleSheet((colors) => ({
       },
       android: { elevation: 8 }
     })
+  },
+  fixedBody: {
+    flex: 1,
+    minHeight: 0
   }
 }))

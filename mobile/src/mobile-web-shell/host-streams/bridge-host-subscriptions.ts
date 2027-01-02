@@ -30,6 +30,8 @@ const BRIDGE_MAX_UNACKED_BYTES = 4 * 1024 * 1024
 type UnackedFrame = { seq: number; bytes: number }
 
 type OpenSubscription = {
+  method: string
+  params: unknown
   unsubscribe: () => void
   seq: number
   unacked: UnackedFrame[]
@@ -67,6 +69,7 @@ export class BridgeHostSubscriptions {
       terminalTimers?: TerminalBacklogTimers
       // A reconnect re-sends the page's streams only when its verdict lets it.
       holdReplay?: (id: string, resend: () => void) => boolean
+      transformEvent?: (method: string, params: unknown, payload: unknown) => unknown
     }
   ) {}
 
@@ -92,6 +95,8 @@ export class BridgeHostSubscriptions {
     envelope?: RpcEnvelopeFields
   ): void {
     const record: OpenSubscription = {
+      method,
+      params,
       unsubscribe: () => undefined,
       seq: 0,
       unacked: [],
@@ -184,10 +189,13 @@ export class BridgeHostSubscriptions {
     if (record === undefined) {
       return
     }
+    const transformed = this.options.transformEvent
+      ? this.options.transformEvent(record.method, record.params, payload)
+      : payload
     const backlog = record.backlog
     // Hold terminal payloads before serialization when the window or existing backlog blocks delivery; the normal window path never sees them.
     if (backlog !== null && (backlog.held || !this.windowHasRoom(record))) {
-      if (!backlog.hold(payload)) {
+      if (!backlog.hold(transformed)) {
         this.endHeldStream(id, 'pending-ceiling')
       }
       return
@@ -195,7 +203,13 @@ export class BridgeHostSubscriptions {
     const seq = record.seq + 1
     let json: string
     try {
-      json = JSON.stringify({ v: BRIDGE_PROTOCOL_VERSION, type: 'event', id, seq, payload })
+      json = JSON.stringify({
+        v: BRIDGE_PROTOCOL_VERSION,
+        type: 'event',
+        id,
+        seq,
+        payload: transformed
+      })
     } catch {
       // End unserializable streams visibly; silently skipping their frame would corrupt the reader’s state.
       this.cancel(id, 'closed')

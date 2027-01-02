@@ -26,6 +26,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import expo.modules.kotlin.exception.CodedException
 import java.io.ByteArrayInputStream
+import org.json.JSONObject
 
 /** Publish host and manifest map atomically/volatily: main-thread writes race Chromium’s interceptor. */
 private class MobileWebShellServed(
@@ -43,6 +44,8 @@ internal interface MobileWebShellDocumentSink {
   fun documentLoadState(payload: Map<String, Any>)
   fun documentBridgeMessage(json: String)
   fun documentExternalNavigation(url: String)
+  fun documentSideChatRequest(payload: Map<String, Any>)
+  fun documentTabLongPress(payload: Map<String, Any>)
 }
 
 /** One WebView and every fence on it, apart from React. The view hosts it and lays it out. */
@@ -54,15 +57,19 @@ internal class MobileWebShellDocument(private val context: Context) {
   private val textScale = context.resources.configuration.fontScale
   private var density = context.resources.configuration.densityDpi
   private var bridgeInstalled = false
+  private var selectionBridgeInstalled = false
   private val bridgeGate = MobileWebShellBridgeGate()
   // The page sends ready before native replies; volatile proxy state crosses interceptor/UI threads.
   @Volatile private var replyProxy: JavaScriptReplyProxy? = null
+  @Volatile private var selectionReplyProxy: JavaScriptReplyProxy? = null
   private var applied: MobileWebShellAppliedProps? = null
   private val loadState = MobileWebShellLoadStateMachine()
   // Failure state crosses main-thread callbacks and Chromium’s background interceptor.
   @Volatile private var documentFailed = false
   @Volatile private var served: MobileWebShellServed? = null
   private var blocker: ScriptHandler? = null
+  private var selectionScript: ScriptHandler? = null
+  private var selectionView: MobileWebShellSelectionView? = null
   // Read by the interceptor thread when it reports a failed main-frame load.
   @Volatile var webView: WebView? = createWebView()
     private set
@@ -100,9 +107,13 @@ internal class MobileWebShellDocument(private val context: Context) {
     }
     blocker?.remove()
     blocker = null
+    selectionScript?.remove()
+    selectionScript = null
+    selectionView?.updateSelectionQuoteState(false, "")
     val fence = mobileWebShellNetworkFence(context)
     if (fence == MobileWebShellNetworkFence.DOCUMENT_START_SCRIPT) {
       blocker = installMobileWebShellNetworkApiBlocker(view)
+      selectionScript = installMobileWebShellSelectionQuoteScript(view, origin)
     }
     if (fence == MobileWebShellNetworkFence.UNAVAILABLE ||
       (fence == MobileWebShellNetworkFence.DOCUMENT_START_SCRIPT && blocker == null)
@@ -114,6 +125,7 @@ internal class MobileWebShellDocument(private val context: Context) {
       failPropUpdate(MobileWebShellFailureReason.ISOLATION_UNAVAILABLE)
       return
     }
+    applySelectionBridgeListener(view, origin)
     served = MobileWebShellServed(loaded, host, fence == MobileWebShellNetworkFence.PAGE_SCRIPT)
     view.visibility = View.VISIBLE
     view.loadUrl("$origin/")
@@ -155,8 +167,85 @@ internal class MobileWebShellDocument(private val context: Context) {
     if (bridgeInstalled && view != null) {
       WebViewCompat.removeWebMessageListener(view, MOBILE_WEB_SHELL_BRIDGE_OBJECT)
     }
+    if (selectionBridgeInstalled && view != null) {
+      WebViewCompat.removeWebMessageListener(view, MOBILE_WEB_SHELL_SELECTION_BRIDGE_OBJECT)
+    }
     bridgeInstalled = false
+    selectionBridgeInstalled = false
     replyProxy = null
+    selectionReplyProxy = null
+  }
+
+  private fun applySelectionBridgeListener(view: WebView, origin: String) {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    runCatching {
+      WebViewCompat.addWebMessageListener(
+        view,
+        MOBILE_WEB_SHELL_SELECTION_BRIDGE_OBJECT,
+        setOf(origin),
+        selectionBridgeListener
+      )
+      selectionBridgeInstalled = true
+    }
+  }
+
+  private val selectionBridgeListener = WebViewCompat.WebMessageListener {
+    _, message, _, isMainFrame, proxy ->
+    if (!isMainFrame || message.type != WebMessageCompat.TYPE_STRING) return@WebMessageListener
+    val raw = message.data ?: return@WebMessageListener
+    selectionReplyProxy = proxy
+    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@WebMessageListener
+    when (json.optString("type")) {
+      "selectionState" -> {
+        selectionView?.updateSelectionQuoteState(
+          json.optBoolean("quotable", false),
+          json.optString("lang", "")
+        )
+      }
+      "copy" -> {
+        selectionView?.copyTextToClipboard(json.optString("text", ""))
+      }
+      "focusKeyboard" -> {
+        selectionView?.requestSoftKeyboard()
+      }
+      "sideAsk" -> {
+        val text = json.optString("text", "").trim()
+        if (text.isNotEmpty()) {
+          sink?.documentSideChatRequest(
+            mapOf(
+              "text" to text,
+              "replyId" to json.optString("replyId", ""),
+              "replyText" to json.optString("replyText", "")
+            )
+          )
+        }
+      }
+      "tabLongPress" -> {
+        sink?.documentTabLongPress(
+          mapOf(
+            "closeTitle" to json.optString("closeTitle", ""),
+            "rowAriaLabel" to json.optString("rowAriaLabel", ""),
+            "isSelected" to json.optBoolean("isSelected", false),
+            "isForked" to json.optBoolean("isForked", false),
+            "domRowIndex" to json.optInt("domRowIndex", -1),
+            "sameTitleOrdinal" to json.optInt("sameTitleOrdinal", 0)
+          )
+        )
+      }
+    }
+  }
+
+  private fun dispatchSelectionAction(action: String) {
+    val proxy = selectionReplyProxy
+    if (proxy != null) {
+      runCatching { proxy.postMessage(action) }
+      return
+    }
+    val safeAction = if (action == "reply") "reply" else "sideAsk"
+    webView?.evaluateJavascript(
+      "globalThis.__orcaLocalSelectionAction && globalThis.__orcaLocalSelectionAction('$safeAction');",
+      null
+    )
   }
 
   /** Chromium calls this on the UI thread, which is also the only thread that may reply. */
@@ -256,8 +345,11 @@ internal class MobileWebShellDocument(private val context: Context) {
     removeBridgeListener()
     loadState.documentEnded()
     webView = null
+    selectionView = null
     blocker?.remove()
     blocker = null
+    selectionScript?.remove()
+    selectionScript = null
     served = null
     documentFailed = false
     view.stopLoading()
@@ -270,6 +362,8 @@ internal class MobileWebShellDocument(private val context: Context) {
   @Suppress("DEPRECATION")
   private fun createWebView(): WebView {
     val view = MobileWebShellSelectionView(context)
+    selectionView = view
+    view.setSelectionActionListener { action -> dispatchSelectionAction(action) }
     view.setBackgroundColor(Color.TRANSPARENT)
     view.settings.apply {
       javaScriptEnabled = true
@@ -369,10 +463,15 @@ internal class MobileWebShellDocument(private val context: Context) {
       val headers = mobileWebShellResponseHeaders(path, bytes.size)
       return WebResourceResponse("text/javascript", "utf-8", 200, "OK", headers, ByteArrayInputStream(bytes))
     }
+    if (path == MOBILE_WEB_SHELL_SELECTION_QUOTE_PATH) {
+      val bytes = MOBILE_WEB_SHELL_SELECTION_QUOTE_BYTES
+      val headers = mobileWebShellResponseHeaders(path, bytes.size)
+      return WebResourceResponse("text/javascript", "utf-8", 200, "OK", headers, ByteArrayInputStream(bytes))
+    }
     val asset = current.generation.entries[path] ?: return null
     val stored = runCatching { asset.file.readBytes() }.getOrNull() ?: return null
     val bytes = if (path == "/" && current.blockerInDocument) {
-      withMobileWebShellNetworkApiBlockerScript(stored)
+      withMobileWebShellSelectionQuoteScript(withMobileWebShellNetworkApiBlockerScript(stored))
     } else {
       stored
     }
@@ -428,6 +527,8 @@ internal class MobileWebShellDocument(private val context: Context) {
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
       // Discard the replaced document’s reply proxy; the next page must send ready.
       replyProxy = null
+      selectionReplyProxy = null
+      selectionView?.updateSelectionQuoteState(false, "")
       loadState.documentEnded()
       if (documentFailed || !isDocumentUrl(Uri.parse(url))) return
       // Arm at commit before page script runs.

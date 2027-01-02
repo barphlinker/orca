@@ -252,7 +252,9 @@ export function saveTerminalSplitLayout(layout: TerminalSplitLayout): Promise<vo
 }
 
 const RELAY_BACKGROUND_GRACE_KEY = 'orca:relayBackgroundGraceMs'
-const DEFAULT_RELAY_BACKGROUND_GRACE_MS = 30_000
+const MIN_STORED_RELAY_BACKGROUND_GRACE_MS = 30_000
+// Orca Local: keep Relay alive for 5 minutes across routine app switches before suspending.
+const DEFAULT_RELAY_BACKGROUND_GRACE_MS = 5 * 60_000
 const MAX_STORED_RELAY_BACKGROUND_GRACE_MS = 5 * 60_000
 let cachedRelayBackgroundGraceMs = DEFAULT_RELAY_BACKGROUND_GRACE_MS
 let relayBackgroundGraceLoad: Promise<number> | null = null
@@ -264,7 +266,7 @@ function parseRelayBackgroundGraceMs(raw: string | null): number {
   }
   return Math.min(
     MAX_STORED_RELAY_BACKGROUND_GRACE_MS,
-    Math.max(DEFAULT_RELAY_BACKGROUND_GRACE_MS, Math.round(parsed))
+    Math.max(MIN_STORED_RELAY_BACKGROUND_GRACE_MS, Math.round(parsed))
   )
 }
 

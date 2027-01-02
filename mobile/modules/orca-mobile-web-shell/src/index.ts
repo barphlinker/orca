@@ -13,6 +13,23 @@ export type MobileWebShellBridgeMessagePayload = { json: string }
 /** The URL of a main-frame navigation the shell cancelled, as the document spelled it. */
 export type MobileWebShellExternalNavigationPayload = { url: string }
 
+/** Selected text + reply metadata sent when the user picks "Ask aside" from the selection menu. */
+export type MobileWebShellSideChatRequestPayload = {
+  text: string
+  replyId?: string
+  replyText?: string
+}
+
+/** Long-press metadata sent when the user holds down a tab row in the workspace tab sidebar. */
+export type MobileWebShellTabLongPressPayload = {
+  closeTitle: string
+  rowAriaLabel?: string
+  isSelected: boolean
+  isForked: boolean
+  domRowIndex: number
+  sameTitleOrdinal: number
+}
+
 export type OrcaMobileWebShellViewProps = ViewProps & {
   // Activated generation contains index.html, manifest.json and assets/<sha256>.<ext>; TS store verifies bytes, view only reads paths the page cannot choose.
   generationDirectory: string
@@ -29,6 +46,14 @@ export type OrcaMobileWebShellViewProps = ViewProps & {
   // URL is unfiltered (native cap 4096 chars); handler must apply readBridgeExternalLinkUrl before opening so scheme policy can update over the air.
   onExternalNavigation?: (
     event: NativeSyntheticEvent<MobileWebShellExternalNavigationPayload>
+  ) => void
+  // Android only: fired when the user triggers "Ask aside" on selected text inside an AI reply.
+  onSideChatRequest?: (
+    event: NativeSyntheticEvent<MobileWebShellSideChatRequestPayload>
+  ) => void
+  // Android only: fired when the user long-presses a workspace tab row in the right sidebar drawer.
+  onTabLongPress?: (
+    event: NativeSyntheticEvent<MobileWebShellTabLongPressPayload>
   ) => void
   // iOS only: a left-edge swipe fires onBackEdgeSwipe instead of reaching the page. Android has the hardware key.
   backEdgeSwipe?: boolean

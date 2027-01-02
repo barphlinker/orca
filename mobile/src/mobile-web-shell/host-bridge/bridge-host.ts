@@ -23,6 +23,13 @@ import { createBridgeNotifyForwarder } from '../host-streams/bridge-host-notify'
 import { createBridgeHostRoute } from './bridge-host-route'
 import { createBridgeVerdictHold, isDesktopBound } from './bridge-host-verdict-hold'
 import type { BridgeHost, BridgeHostOptions } from './bridge-host-contract'
+import { getOwnedSideChatSessionIdsSnapshot } from '../../session/side-chat/owned-side-chat-store'
+import { createSideChatBridgeInterceptor } from '../../session/side-chat/side-chat-bridge-filter'
+
+function extractWorktreeIdFromRoutePathname(pathname: string): string | null {
+  const match = /\/h\/[^/]+\/session\/([^/?#]+)/.exec(pathname)
+  return match?.[1] ? decodeURIComponent(match[1]) : null
+}
 
 // Bind the host structurally to one RPC client; the protocol lets pages name no other host. Native origin checks reject expired sessions, and init caps are enforced here.
 export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
@@ -71,6 +78,12 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
   })
   const { postJson, sendJson, send, sendError } = frames
 
+  const sideChatInterceptor = createSideChatBridgeInterceptor({
+    getOwnedSessionIds: getOwnedSideChatSessionIdsSnapshot,
+    onContextChange: options.onMainSessionContextChange,
+    initialWorktreeId: extractWorktreeIdFromRoutePathname(options.route.pathname)
+  })
+
   // Until it settles, a frame refused for this connection may turn out to be bound for another host.
   let bypassesSettled = options.bypassesVerdictSettled === undefined
   const verdict = createBridgeVerdictHold(
@@ -91,6 +104,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     client,
     holdReplay: verdict.holdReplay,
     post: sendJson,
+    transformEvent: sideChatInterceptor.transformEvent,
     onBinaryFrameDropped: ({ id, bytes, droppedOnStream }) => {
       options.onDiagnostic?.({ kind: 'binary-frame-dropped', id, bytes, dropped: droppedOnStream })
       options.onBinaryFramesDropped?.(subscriptions.droppedBinaryFrames)
@@ -162,6 +176,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     sendError,
     capExceeded: (message) => new BridgeCapExceededError(message),
     readClientIdentity: () => options.readClientIdentity(),
+    transformReply: sideChatInterceptor.transformReply,
     serveNative: createNativeVerbServer({
       granted,
       serveVerb: (verb, params) => options.serveNativeVerb(verb, params)
@@ -330,6 +345,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       dispatch(read.message)
     },
     publishRoute: (next) => {
+      sideChatInterceptor.setRouteWorktreeId(extractWorktreeIdFromRoutePathname(next.pathname))
       const route = initSent ? pageReaders.forPage(next, options.onRouteParamClear) : next
       if (!initSent || pageReaders.accepts(route)) {
         routes.publish(route, serving && initSent)

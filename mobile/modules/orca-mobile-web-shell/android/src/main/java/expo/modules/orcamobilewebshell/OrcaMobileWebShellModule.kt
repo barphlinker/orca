@@ -180,7 +180,7 @@ class OrcaMobileWebShellModule : Module() {
     }.runOnQueue(appContext.backgroundCoroutineScope)
 
     View(OrcaMobileWebShellView::class) {
-      Events("onLoadState", "onBridgeMessage", "onExternalNavigation")
+      Events("onLoadState", "onBridgeMessage", "onExternalNavigation", "onSideChatRequest", "onTabLongPress")
 
       Prop("generationDirectory") { view: OrcaMobileWebShellView, value: String ->
         view.setGenerationDirectory(value)

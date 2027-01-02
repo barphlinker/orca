@@ -36,6 +36,7 @@ import type { PageFaultStacks } from '../bridge/protocol/bridge-page-fault-stack
 import type { BridgeNativeVerb } from '../bridge/native-capabilities/bridge-native-verbs'
 import type { BridgeNotifyRefusal } from '../bridge/protocol/bridge-notify-grants'
 import type { PageStorageForInit } from '../page-storage/page-storage-keys'
+import type { ObservedMainSessionContext } from '../../session/side-chat/side-chat-bridge-filter'
 
 // Only popped moves the stack; nothing-to-pop means root entry, while pop-pending means a duplicate frame before the queued pop commits.
 export type BridgeNavigateBackOutcome = 'popped' | 'nothing-to-pop' | 'pop-pending'
@@ -174,6 +175,8 @@ export type BridgeHostOptions = {
   onBinaryFramesDropped?: (total: number) => void
   // Inject timers for tests so they exercise the shipped silence bound without waiting twenty seconds per case.
   terminalTimers?: TerminalBacklogTimers
+  /** Reports active main-session context observed from session.tabs & agentSession traffic for side-chat coordination. */
+  onMainSessionContextChange?: (context: ObservedMainSessionContext) => void
 }
 
 export type BridgeHost = {

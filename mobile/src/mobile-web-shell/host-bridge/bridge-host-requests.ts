@@ -31,6 +31,7 @@ type BridgeHostRequestDeps = {
   capExceeded: (message: string) => Error
   serveNative: (id: string, method: string, params: unknown) => Promise<RpcResponse>
   readClientIdentity: () => string | null
+  transformReply?: (method: string, params: unknown, payload: RpcResponse) => RpcResponse
 }
 
 // pending tracks what the page still awaits; inFlight retains uncancellable desktop calls through close/cancel so a replacement document cannot regain their occupied slots.
@@ -165,7 +166,10 @@ export class BridgeHostRequests {
           rememberBotCleanupWarning(this.deps.hostId)
         }
         if (this.settle(id, record)) {
-          this.deps.sendReply(id, payload)
+          const transformed = this.deps.transformReply
+            ? this.deps.transformReply(message.method, message.params, payload)
+            : payload
+          this.deps.sendReply(id, transformed)
         }
       },
       (error: unknown) => {

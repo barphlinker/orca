@@ -41,6 +41,7 @@ import type { PageHostSnapshot } from '../host-gates/use-page-host-snapshot'
 import type { PageStorageForInit } from '../page-storage/page-storage-keys'
 import { createPageFramesWithoutHost } from './page-frames-without-host'
 import { recomputeOn } from '../../hooks/recompute-on'
+import type { ObservedMainSessionContext } from '../../session/side-chat/side-chat-bridge-filter'
 
 class BridgeViewGoneError extends Error {
   constructor() {
@@ -140,6 +141,7 @@ export type MobileWebShellBridgeArgs = {
   onRouteParamClear: (param: BridgeClearableRouteParam, value: string) => void
   onRouteRefused: (issue: string) => void
   onBinaryFramesDropped: (total: number) => void
+  onMainSessionContextChange?: (context: ObservedMainSessionContext) => void
 }
 
 // Use reducer-owned session ids for the bridge; remount ids let native origin checks reject retired-document frames.
@@ -218,6 +220,7 @@ export function useMobileWebShellBridge(args: MobileWebShellBridgeArgs): MobileW
         }
       }),
       ...latestBridgeCallbacks(argsRef),
+      onMainSessionContextChange: (context) => argsRef.current.onMainSessionContextChange?.(context),
       onChatDismissZone: holdDismissZone && ((zone) => holdDismissZone(sessionId, zone))
     })
     hostRef.current = { sessionId, host }

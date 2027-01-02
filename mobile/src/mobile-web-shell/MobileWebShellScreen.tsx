@@ -79,6 +79,10 @@ import { usePageFontScale } from './page-geometry/page-font-scale'
 import { usePublishedShellKeyRail, useShellKeyRail } from './terminal-controls/use-shell-key-rail'
 import { hostProfileUnreadableLine, pageFaultSummary } from './diagnostics/shell-lifecycle-log'
 import { recordShellLifecycleLine } from './diagnostics/shell-lifecycle-line-recorder'
+import {
+  MobileSideChatOverlays,
+  useMobileShellSideChatOverlays
+} from '../session/side-chat/MobileSideChatOverlays'
 
 // Do not promise a retry: the shell schedules no second update attempt.
 const UPDATE_NOTICE_MESSAGE: Record<MobileWebShellUpdateNotice, string> = {
@@ -284,6 +288,11 @@ export function MobileWebShellScreen({
     onRouteParamClear
   })
   const pageRoute = usePeerBoundPageRoute(openTarget.pageRoute, hostId)
+  const sideOverlays = useMobileShellSideChatOverlays({
+    hostId,
+    pagePathname: pageRoute.pathname,
+    routePathname: route.pathname
+  })
   const holdPageLocation = usePageLocationOnFold(
     isWideLayout,
     () => navigation.isFocused(),
@@ -365,7 +374,8 @@ export function MobileWebShellScreen({
     // A page under another screen may still be finishing something; only the one in front goes back.
     onNavigateBack: () => (navigation.isFocused() ? backOrHome() : 'nothing-to-pop'),
     // The stream survives dropped frames; keep a count because diagnostics print only once per host.
-    onBinaryFramesDropped: reportDroppedBinaryFrames
+    onBinaryFramesDropped: reportDroppedBinaryFrames,
+    onMainSessionContextChange: sideOverlays.onMainSessionContextChange
   })
 
   // paneKey changes keep the session mounted; the host deduplicates routes and preserves in-flight frames.
@@ -378,8 +388,9 @@ export function MobileWebShellScreen({
   usePublishedShellKeyRail(keyRail.keys, bridge, keyRail.inputOwner, keyRail.toolbar)
 
   // Use navigation screen options to disable this stack entry’s gesture; the router has no such option.
+  // Yield Android hardware Back to the side-chat drawer or tab-delete modal while open.
   useShellPageBack({
-    claimed: backClaimed,
+    claimed: backClaimed && !sideOverlays.claimsBack,
     isFocused: () => navigation.isFocused(),
     sendBack: bridge.sendBack,
     setOptions: navigation.setOptions,
@@ -463,6 +474,10 @@ export function MobileWebShellScreen({
             openUrlForPage(target)
           }
         }}
+        onSideChatRequest={(event) => sideOverlays.onSideChatRequest(event.nativeEvent)}
+        onTabLongPress={(event) =>
+          sideOverlays.onTabLongPress(event.nativeEvent, () => playPageHaptic('mediumImpact'))
+        }
         onLoadState={(event) => {
           const parsed = parseMobileWebShellLoadState(event.nativeEvent)
           if (parsed?.state === 'failed') {
@@ -480,6 +495,9 @@ export function MobileWebShellScreen({
       {overlay ? null : <ShellPageCover label={openingLabel} visible={pageFrame === 'unpainted'} />}
       {/* A wide window's sidebar, when it is drawn here, has its own. */}
       {pageFrame === 'painted' && !backClaimed && (!isWideLayout || ownsHostArea) ? floating : null}
+      {overlay ? null : (
+        <MobileSideChatOverlays controller={sideOverlays} keyboardInset={keyboardInset} />
+      )}
       <ShellDevFacts state={state} droppedBinaryFrames={droppedBinaryFrames} />
     </View>
   )

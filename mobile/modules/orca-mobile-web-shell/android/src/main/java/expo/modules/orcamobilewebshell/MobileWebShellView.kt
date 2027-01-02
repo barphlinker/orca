@@ -16,6 +16,8 @@ internal class OrcaMobileWebShellView(
   private val onLoadState by EventDispatcher<Map<String, Any>>()
   private val onBridgeMessage by EventDispatcher<Map<String, Any>>()
   private val onExternalNavigation by EventDispatcher<Map<String, Any>>()
+  private val onSideChatRequest by EventDispatcher<Map<String, Any>>()
+  private val onTabLongPress by EventDispatcher<Map<String, Any>>()
 
   private var generationDirectory = ""
   private var sessionId = ""
@@ -87,4 +89,8 @@ internal class OrcaMobileWebShellView(
   override fun documentBridgeMessage(json: String) = onBridgeMessage(mapOf("json" to json))
 
   override fun documentExternalNavigation(url: String) = onExternalNavigation(mapOf("url" to url))
+
+  override fun documentSideChatRequest(payload: Map<String, Any>) = onSideChatRequest(payload)
+
+  override fun documentTabLongPress(payload: Map<String, Any>) = onTabLongPress(payload)
 }
