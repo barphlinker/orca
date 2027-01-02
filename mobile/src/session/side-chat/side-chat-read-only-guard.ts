@@ -24,8 +24,9 @@ export const SIDE_CHAT_READ_ONLY_PREAMBLE = [
   '1. Perform ONLY read-only analysis, explanation, reasoning, and reading/searching code or docs.',
   '2. NEVER edit, create, write, rename, or delete any file in the repository or filesystem.',
   '3. NEVER execute write/mutating shell commands, package installs, builds that alter files, or git write commands (add/commit/checkout/reset/stash/apply/rebase/etc.).',
-  '4. If the user asks how to change code, explain or show code snippets in your reply instead of editing files.',
-  '5. Answer concisely and directly in the same language as the user’s question.',
+  '4. When reading, inspecting, or searching files/scripts/data, ALWAYS prefer built-in read-only tools (Read, Grep, Glob, LS) instead of Bash/shell commands.',
+  '5. If the user asks how to change code, explain or show code snippets in your reply instead of editing files.',
+  '6. Answer concisely and directly in the same language as the user’s question.',
   SIDE_CHAT_READ_ONLY_GUARD_END
 ].join('\n')
 
@@ -117,9 +118,31 @@ const SAFE_READ_ONLY_APPROVAL_TOOLS = new Set([
 
 const ALLOW_SINGLE_TOOL_TITLE_RE = /^Allow\s+([A-Za-z0-9_]+)\??$/i
 
+/** Built-in file-mutating tools (underscore-stripped lowercase) that side-chat must NEVER offer a manual Allow button for. */
+const EXPLICIT_MUTATING_APPROVAL_TOOLS = new Set([
+  'edit',
+  'multiedit',
+  'write',
+  'writefile',
+  'writetofile',
+  'notebookedit',
+  'createfile',
+  'deletefile',
+  'removefile',
+  'renamefile',
+  'movefile',
+  'patch',
+  'applypatch',
+  'replacefilecontent',
+  'multireplacefilecontent'
+])
+
 export type SideChatApprovalPromptLike = {
   readonly title?: string
   readonly toolName?: string
+  readonly detail?: string | null
+  readonly description?: string
+  readonly blockedPath?: string
   readonly personOnly?: true
   readonly subject?: unknown
   readonly matchedAskRule?: unknown
@@ -129,6 +152,16 @@ export type SideChatApprovalPromptLike = {
     readonly label: string
     readonly intent?: string
   }[]
+}
+
+function extractNormalizedApprovalToolName(body: SideChatApprovalPromptLike): string {
+  const explicitTool = typeof body.toolName === 'string' ? body.toolName.trim() : ''
+  if (explicitTool) {
+    return explicitTool.toLowerCase()
+  }
+  const title = typeof body.title === 'string' ? body.title.trim() : ''
+  const match = ALLOW_SINGLE_TOOL_TITLE_RE.exec(title)
+  return match?.[1] ? match[1].toLowerCase() : ''
 }
 
 /**
@@ -145,22 +178,27 @@ export function isSafeReadOnlySideChatApproval(body: SideChatApprovalPromptLike)
   ) {
     return false
   }
-  const explicitTool = typeof body.toolName === 'string' ? body.toolName.trim() : ''
-  let normalizedTool = ''
-  if (explicitTool) {
-    normalizedTool = explicitTool.toLowerCase()
-  } else {
-    const title = typeof body.title === 'string' ? body.title.trim() : ''
-    const match = ALLOW_SINGLE_TOOL_TITLE_RE.exec(title)
-    if (!match?.[1]) {
-      return false
-    }
-    normalizedTool = match[1].toLowerCase()
-  }
-  if (!SAFE_READ_ONLY_APPROVAL_TOOLS.has(normalizedTool)) {
+  const normalizedTool = extractNormalizedApprovalToolName(body)
+  if (!normalizedTool || !SAFE_READ_ONLY_APPROVAL_TOOLS.has(normalizedTool)) {
     return false
   }
   return findSingleUseAllowOptionId(body.options ?? []) !== null
+}
+
+/**
+ * Returns true when the user may inspect the exact detail (e.g. a read-only `Bash` inspection command)
+ * and manually grant a single-use `allow_once`. Explicit file-mutating tools (`Edit`/`Write`/etc.)
+ * always return false so only Decline is offered.
+ */
+export function canManualAllowSideChatApprovalOnce(body: SideChatApprovalPromptLike): boolean {
+  if (findSingleUseAllowOptionId(body.options ?? []) === null) {
+    return false
+  }
+  const normalizedTool = extractNormalizedApprovalToolName(body).replace(/[_-]+/g, '')
+  if (normalizedTool && EXPLICIT_MUTATING_APPROVAL_TOOLS.has(normalizedTool)) {
+    return false
+  }
+  return true
 }
 
 /** Picks ONLY a single-use `allow_once` option (never `allow_always` / session-wide grants). */

@@ -92,7 +92,7 @@
         "android.permission.USE_FINGERPRINT"
       ],
       "package": "dev.orca.app.local",
-      "versionCode": 61
+      "versionCode": 62
     },
     "plugins": [
       "expo-router",

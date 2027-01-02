@@ -163,7 +163,8 @@ export function useMobileSideChat(input: {
     }
   }, [renderedMessages, scopeKey, slot.optimisticUserMessages, updateSlot])
 
-  const { pendingApprovalTitle, declinePendingApproval } = useSideChatApprovalGuard({
+  const { pendingApproval, allowPendingApprovalOnce, declinePendingApproval } =
+    useSideChatApprovalGuard({
     client,
     connected,
     sideSessionId,
@@ -487,7 +488,7 @@ export function useMobileSideChat(input: {
     isDeleting,
     errorMessage: slot.errorMessage,
     noticeMessage: slot.noticeMessage,
-    pendingApprovalTitle,
+    pendingApproval,
     openFromSelection,
     quoteFromDrawerSelection,
     reopenCollapsed,
@@ -496,6 +497,7 @@ export function useMobileSideChat(input: {
     removePendingQuote,
     sendQuestion,
     stopStreaming,
+    allowPendingApprovalOnce,
     declinePendingApproval,
     destroyAndClose,
     keepAsBranch,

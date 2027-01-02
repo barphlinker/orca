@@ -315,22 +315,42 @@ export function MobileSideChatDrawer({
           </View>
         </View>
 
-        {/* Secondary read-only defense banner if agent attempts a tool approval */}
-        {controller.pendingApprovalTitle ? (
+        {/* Secondary read-only defense banner if agent attempts a non-auto-approved tool */}
+        {controller.pendingApproval ? (
           <View style={styles.approvalBanner}>
             <View style={styles.approvalTextRow}>
               <ShieldAlert size={16} color={colors.statusAmberText} />
               <Text style={styles.approvalText} numberOfLines={2}>
-                只读保护：Agent 请求执行「{controller.pendingApprovalTitle}」，建议拒绝以免修改主线工作区。
+                {controller.pendingApproval.canManualAllowOnce
+                  ? `只读保护：Agent 请求「${controller.pendingApproval.title}」，确认不改文件可允许本次。`
+                  : `只读保护：Agent 请求修改操作「${controller.pendingApproval.title}」，已限制仅可拒绝。`}
               </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void controller.declinePendingApproval()}
-              style={({ pressed }) => [styles.declineBtn, pressed && styles.pressed]}
-            >
-              <Text style={styles.declineBtnText}>拒绝执行</Text>
-            </Pressable>
+            {controller.pendingApproval.detail ? (
+              <View style={styles.approvalDetailBox}>
+                <Text style={styles.approvalDetailText} numberOfLines={4}>
+                  {controller.pendingApproval.detail}
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.approvalActionsRow}>
+              {controller.pendingApproval.canManualAllowOnce ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void controller.allowPendingApprovalOnce()}
+                  style={({ pressed }) => [styles.allowOnceBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.allowOnceBtnText}>允许本次</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void controller.declinePendingApproval()}
+                style={({ pressed }) => [styles.declineBtn, pressed && styles.pressed]}
+              >
+                <Text style={styles.declineBtnText}>拒绝执行</Text>
+              </Pressable>
+            </View>
           </View>
         ) : null}
 

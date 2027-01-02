@@ -19,6 +19,7 @@ import { resolveSideChatSupplementalContext } from './side-chat-main-context-syn
 import { formatSideChatTitle } from './side-chat-naming'
 import {
   buildSideChatOutgoingMessage,
+  canManualAllowSideChatApprovalOnce,
   findSingleUseAllowOptionId,
   isSafeReadOnlySideChatApproval,
   stripSideChatInternalGuardForDisplay
@@ -144,7 +145,10 @@ export async function declineSideChatApproval(input: {
     fields: {
       ...target,
       ...(input.approval.body.declineFeedback
-        ? { feedback: 'Read-only side chat: file modifications and write commands are not allowed.' }
+        ? {
+            feedback:
+              'Read-only side chat: file modifications and write commands are not allowed. Use Read, Grep, or Glob to inspect files instead of Bash.'
+          }
         : {})
     },
     timeoutMs: 10_000
@@ -164,6 +168,31 @@ export async function approveReadOnlySideChatApprovalOnce(input: {
   if (!isSafeReadOnlySideChatApproval(input.approval.body)) {
     return false
   }
+  return sendSingleUseApprovalOnce(input)
+}
+
+/**
+ * Manual single-use approval (`allow_once`) after the user inspects a non-file-mutating command
+ * (e.g. a read-only `Bash` lookup). Still blocks explicit file-write tools (`Edit`/`Write`/etc.).
+ */
+export async function manuallyAllowSideChatApprovalOnce(input: {
+  client: RpcClient
+  sessionId: string
+  approval: SideChatApprovalItem
+  fence: number
+}): Promise<boolean> {
+  if (!canManualAllowSideChatApprovalOnce(input.approval.body)) {
+    return false
+  }
+  return sendSingleUseApprovalOnce(input)
+}
+
+async function sendSingleUseApprovalOnce(input: {
+  client: RpcClient
+  sessionId: string
+  approval: SideChatApprovalItem
+  fence: number
+}): Promise<boolean> {
   const allowOptionId = findSingleUseAllowOptionId(input.approval.body.options ?? [])
   if (!allowOptionId) {
     return false

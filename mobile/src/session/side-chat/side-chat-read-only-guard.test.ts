@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildSideChatOutgoingMessage,
+  canManualAllowSideChatApprovalOnce,
   findSingleUseAllowOptionId,
   isSafeReadOnlySideChatApproval,
   SIDE_CHAT_CONTEXT_START,
@@ -141,5 +142,40 @@ describe('side-chat-read-only-guard (Red Line #2)', () => {
     for (const candidate of dangerousCases) {
       expect(isSafeReadOnlySideChatApproval(candidate)).toBe(false)
     }
+  })
+
+  it('allows manual allow_once for Bash inspection while denying manual allow for explicit file writers', () => {
+    const opts = [
+      { id: 'allow', label: 'Allow', intent: 'allow_once' },
+      { id: 'deny', label: 'Deny', intent: 'reject_once' }
+    ]
+
+    expect(
+      canManualAllowSideChatApprovalOnce({
+        title: 'Allow Bash?',
+        toolName: 'Bash',
+        detail: 'head -n 40 sim.py',
+        options: opts
+      })
+    ).toBe(true)
+
+    for (const writer of ['Edit', 'MultiEdit', 'Write', 'write_file', 'NotebookEdit', 'ApplyPatch', 'apply_patch']) {
+      expect(
+        canManualAllowSideChatApprovalOnce({
+          title: `Allow ${writer}?`,
+          toolName: writer,
+          options: opts
+        })
+      ).toBe(false)
+    }
+
+    // Never allows manual allow if only allow_always is offered.
+    expect(
+      canManualAllowSideChatApprovalOnce({
+        title: 'Allow Bash?',
+        toolName: 'Bash',
+        options: [{ id: 'allowForSession', label: 'Allow always', intent: 'allow_always' }]
+      })
+    ).toBe(false)
   })
 })

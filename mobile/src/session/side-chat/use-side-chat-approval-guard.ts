@@ -2,13 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { StructuredAgentSessionState } from '../../../../src/shared/agent-session/view/live-read/structured-agent-session-reducer'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { actionableStructuredApproval } from '../native-chat/input/prompts/mobile-structured-actionable-prompt'
-import { isSafeReadOnlySideChatApproval } from './side-chat-read-only-guard'
+import {
+  canManualAllowSideChatApprovalOnce,
+  isSafeReadOnlySideChatApproval
+} from './side-chat-read-only-guard'
 import {
   approveReadOnlySideChatApprovalOnce,
   declineSideChatApproval,
+  manuallyAllowSideChatApprovalOnce,
   normalizeSideChatRuntimeFence
 } from './side-chat-turn-actions'
-import { extractSideChatApprovalTitle } from './side-chat-types'
+import {
+  extractSideChatApprovalDetail,
+  extractSideChatApprovalTitle,
+  type SideChatPendingApproval
+} from './side-chat-types'
 
 /**
  * Red Line #2 approval guard for side-chat sessions:
@@ -24,7 +32,8 @@ export function useSideChatApprovalGuard(input: {
   readonly agentStateRef: RefObject<StructuredAgentSessionState>
   readonly createdFenceBySessionRef: RefObject<Map<string, number>>
 }): {
-  readonly pendingApprovalTitle: string | null
+  readonly pendingApproval: SideChatPendingApproval | null
+  readonly allowPendingApprovalOnce: () => Promise<void>
   readonly declinePendingApproval: () => Promise<void>
 } {
   const { client, connected, sideSessionId, agentState, agentStateRef, createdFenceBySessionRef } =
@@ -82,15 +91,38 @@ export function useSideChatApprovalGuard(input: {
     sideSessionId
   ])
 
-  const pendingApprovalTitle = useMemo(() => {
+  const visibleApproval = useMemo<SideChatPendingApproval | null>(() => {
     if (!pendingApproval) {
       return null
     }
     if (pendingApprovalIsSafeReadOnly && failedAutoApprovalKey !== pendingApprovalKey) {
       return null
     }
-    return extractSideChatApprovalTitle(pendingApproval)
+    const title = extractSideChatApprovalTitle(pendingApproval)
+    if (!title) {
+      return null
+    }
+    return {
+      title,
+      detail: extractSideChatApprovalDetail(pendingApproval),
+      canManualAllowOnce: canManualAllowSideChatApprovalOnce(pendingApproval.body)
+    }
   }, [failedAutoApprovalKey, pendingApproval, pendingApprovalIsSafeReadOnly, pendingApprovalKey])
+
+  const allowPendingApprovalOnce = useCallback(async () => {
+    if (!client || !sideSessionId || !pendingApproval) {
+      return
+    }
+    const fence = normalizeSideChatRuntimeFence(
+      agentStateRef.current.fence ?? createdFenceBySessionRef.current.get(sideSessionId)
+    )
+    await manuallyAllowSideChatApprovalOnce({
+      client,
+      sessionId: sideSessionId,
+      approval: pendingApproval,
+      fence
+    })
+  }, [agentStateRef, client, createdFenceBySessionRef, pendingApproval, sideSessionId])
 
   const declinePendingApproval = useCallback(async () => {
     if (!client || !sideSessionId || !pendingApproval) {
@@ -107,5 +139,5 @@ export function useSideChatApprovalGuard(input: {
     })
   }, [agentStateRef, client, createdFenceBySessionRef, pendingApproval, sideSessionId])
 
-  return { pendingApprovalTitle, declinePendingApproval }
+  return { pendingApproval: visibleApproval, allowPendingApprovalOnce, declinePendingApproval }
 }

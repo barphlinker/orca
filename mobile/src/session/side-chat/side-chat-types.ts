@@ -64,6 +64,12 @@ export type SideChatContextBadge = {
   readonly label: string
 }
 
+export type SideChatPendingApproval = {
+  readonly title: string
+  readonly detail: string | null
+  readonly canManualAllowOnce: boolean
+}
+
 export type MobileSideChatController = {
   readonly visible: boolean
   readonly hasActiveSession: boolean
@@ -78,7 +84,7 @@ export type MobileSideChatController = {
   readonly isDeleting: boolean
   readonly errorMessage: string | null
   readonly noticeMessage: string | null
-  readonly pendingApprovalTitle: string | null
+  readonly pendingApproval: SideChatPendingApproval | null
   readonly openFromSelection: (payload: MobileWebShellSideChatRequestPayload) => void
   readonly quoteFromDrawerSelection: (text: string) => void
   readonly reopenCollapsed: () => void
@@ -87,6 +93,7 @@ export type MobileSideChatController = {
   readonly removePendingQuote: (index: number) => void
   readonly sendQuestion: () => Promise<void>
   readonly stopStreaming: () => Promise<void>
+  readonly allowPendingApprovalOnce: () => Promise<void>
   readonly declinePendingApproval: () => Promise<void>
   readonly destroyAndClose: () => Promise<void>
   readonly keepAsBranch: () => void
@@ -121,4 +128,21 @@ export function extractSideChatApprovalTitle(
   const command =
     typeof body.command === 'string' && body.command.trim() ? body.command.trim() : null
   return title ?? command ?? '工具执行审批请求'
+}
+
+export function extractSideChatApprovalDetail(
+  pendingApproval: ReturnType<typeof actionableStructuredApproval>
+): string | null {
+  if (!pendingApproval) {
+    return null
+  }
+  const body = pendingApproval.body
+  const candidates = [body.detail, body.blockedPath, body.description]
+  for (const raw of candidates) {
+    if (typeof raw === 'string' && raw.trim()) {
+      const clean = raw.trim()
+      return clean.length > 360 ? `${clean.slice(0, 360)}…` : clean
+    }
+  }
+  return null
 }

@@ -1,3 +1,4 @@
+import { Platform } from 'react-native'
 import { radii, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet } from '../../theme/themed-styles'
 
@@ -114,8 +115,40 @@ export const sideChatDrawerStylesSheet = themedStyleSheet((colors) => ({
     fontSize: 12,
     lineHeight: 17
   },
+  approvalDetailBox: {
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 6,
+    backgroundColor: colors.bgPanel,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle
+  },
+  approvalDetailText: {
+    color: colors.textSecondary,
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' })
+  },
+  approvalActionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8
+  },
+  allowOnceBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)',
+    borderWidth: 1,
+    borderColor: colors.accentBlue
+  },
+  allowOnceBtnText: {
+    color: colors.accentBlue,
+    fontSize: 12,
+    fontWeight: '600'
+  },
   declineBtn: {
-    alignSelf: 'flex-end',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radii.pill,
